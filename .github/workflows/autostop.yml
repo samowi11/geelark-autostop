@@ -1,0 +1,29 @@
+name: geelark-autostop
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: geelark-autostop
+  cancel-in-progress: false
+
+jobs:
+  stop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node geelark-autostop.mjs
+        env:
+          GEELARK_TOKEN: ${{ secrets.GEELARK_TOKEN }}
+      - name: Commit state
+        run: |
+          git config user.name "autostop-bot"
+          git config user.email "actions@github.com"
+          git add autostop-state.json
+          git diff --cached --quiet || git commit -m "state update [skip ci]"
+          git push
