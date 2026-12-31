@@ -1,16 +1,23 @@
-const TZ = "Europe/Prague";const TZ = "Europe/Prague";const NIGHT_START = 23;const NIGHT_END = 7;const MAX_RUNTIME_MIN = 120; // ve dne: telefon bezici dele nez 120 min se stopne (publishing muze trvat)const CHECK_EVERY_MIN = 10;const STATE_FILE = new URL("./autostop-state.json", import.meta.url).pathname;const API = "https://openapi.geelark.com/open/v1";const TOKEN = process.env.GEELARK_TOKEN;if (!TOKEN) { console.error("Chybi GEELARK_TOKEN"); process.exit(1); }import { randomUUID } from "node:crypto";import { readFileSync, writeFileSync } from "node:fs";async function geelark(path, body) {  const res = await fetch(API + path, {    method: "POST",    headers: {      "Authorization": "Bearer " + TOKEN,      "Content-Type": "application/json",      "traceId": randomUUID(),    },    body: JSON.stringify(body || {}),  });  const j = await res.json().catch(() => ({}));  if (j.code !== 0) throw new Error(path + " code=" + j.code + " msg=" + (j.msg || ""));  return j;}const hour = new Date(new Date().toLocaleString("en-US", { timeZone: TZ })).getHours();const isNight = hour >= NIGHT_START || hour < NIGHT_END;const list = await geelark("/phone/list", { pageNo: 1, pageSize: 100 });const items = (list.data && list.data.items) || [];const running = items.filter((p) => p.status === 0);const TZ = "Europe/Prague";const TZ = "Europe/Prague";
-const NIGHT_START = 22;
-const NIGHT_END = 7;
-const MAX_RUNTIME_MIN = 120; // ve dne: telefon bezici dele nez 120 min se stopne (publishing muze trvat)
+// GeeLark auto-stop — Node verze (GitHub Actions cron, VPS cron, kdekoliv s Node 18+).
+// Běží JEDNORÁZOVĚ při spuštění (žádná smyčka) — plánování řeší plánovač:
+//   GitHub Actions: .github/workflows/geelark-autostop.yml (viz README.md)
+//   VPS/terminál:  node geelark-autostop.mjs  (crontab */10 * * * *)
+// Token čte z prostředí GEELARK_TOKEN (v GitHubu jako Actions secret).
+
+import { randomUUID } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const TZ = "Europe/Prague";
+const NIGHT_START = 23; // od 23:00 (Alex 30. 12.)
+const NIGHT_END = 7;    // do 07:00
+const MAX_RUNTIME_MIN = 120; // ve dne: telefon běží déle než 120 minut → stop (publishing dávek trvá)
 const CHECK_EVERY_MIN = 10;
-const STATE_FILE = new URL("./autostop-state.json", import.meta.url).pathname;
+const STATE_FILE = fileURLToPath(new URL("./autostop-state.json", import.meta.url));
 
 const API = "https://openapi.geelark.com/open/v1";
 const TOKEN = process.env.GEELARK_TOKEN;
 if (!TOKEN) { console.error("Chybi GEELARK_TOKEN"); process.exit(1); }
-
-import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
 
 async function geelark(path, body) {
   const res = await fetch(API + path, {
@@ -45,7 +52,7 @@ for (const p of running) {
   if (isNight) { toStop.push(p); console.log(name + ": noc -> stop"); continue; }
   const mins = (typeof prev[id] === "number" ? prev[id] : 0) + CHECK_EVERY_MIN;
   if (mins >= MAX_RUNTIME_MIN) { toStop.push(p); console.log(name + ": bezelo ~" + mins + " min -> stop"); }
-  else { next[id] = mins; }
+  else next[id] = mins;
 }
 
 if (toStop.length) {
@@ -55,4 +62,4 @@ if (toStop.length) {
   console.log("OK, bezi " + running.length + ", nic ke stopu" + (isNight ? " (noc)" : ""));
 }
 
-writeFileSync(STATE_FILE, JSON.stringify(next, null, 1));
+writeFileSync(STATE_FILE, JSON.stringify(next));
